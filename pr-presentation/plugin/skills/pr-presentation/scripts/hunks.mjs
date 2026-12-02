@@ -10,33 +10,30 @@
 //   hunks.mjs plan     --work <WORK>
 //       Checks <WORK>/plan.md: every code hunk ID under "Hunks:" or "Omitted:" with a reason (tests
 //       are not shown), tips of at most 20 words whose keys are in the code of their side, open-question tips that
-//       name an open question of chain.md with the same kind, at most 4 new things per slide, each name in
-//       Introduces in the slide's code, line ranges that start at real code, and each slide estimated to fit one screen.
-//   hunks.mjs reader   --work <WORK>
-//       Writes <WORK>/reader/slides/: the deck as the reader sees it (title slide, titles, sentences, code, tips), from plan.md, without the notes, one numbered file per slide. The reader check of the skill
-//       sees only this folder, one file at a time. Moves a <WORK>/reader/reading.md left by an earlier reader to
-//       reading-1.md, reading-2.md and so on, so each round's notes stay.
-//       Also writes <WORK>/reader.md, the whole deck, for the orchestrator.
+//       name an open question of chain.md with the same kind, line ranges that start at real code, and each slide
+//       estimated to fit one screen.
+//       Without problems, it also writes <WORK>/reader/slides/: the deck as the reader sees it (title slide, titles,
+//       sentences, code, tips), without the notes, one numbered file per slide. The reader check of the skill sees
+//       only this folder, one file at a time. A <WORK>/reader/reading.md left by an earlier reader moves to
+//       reading-1.md, reading-2.md and so on, so each round's notes stay. <WORK>/reader.md is the whole deck.
 //   hunks.mjs build    --work <WORK>
 //       Writes <WORK>/slides.json from plan.md and chain.md, the input of build.mjs: the code of each line range as
 //       the deck shows it (no comment lines, one "..." per skipped range, the common indentation of each file
 //       removed), the tips, and the open questions with the slide that holds their tip.
-//       See references/slides-json.md.
-//   hunks.mjs slides   --work <WORK>
-//       Checks which changed lines of each hunk appear in the code of <WORK>/slides.json.
-//       A code hunk with none of its lines on a slide fails, unless slides.json lists it in "omitted".
-//
-// Lines without a name in them (braces, blank lines), imports and comments are not checked: the slides
-// leave them out on purpose. Test files, screenshots and generated files are listed but not required.
+//       Then builds <WORK>/deck.html with build.mjs, and saves one PNG per slide to <WORK>/shots with check.mjs,
+//       which reports the slides that overflow. Exits 1 if any of these steps found a problem.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { enclosing } from './enclosing.mjs';
 
 const TEST_RE = /(^|\/)(src\/test\/|test\/|tests\/|__tests__\/|integration-tests\/|test-fixtures?\/)|(Test|IT)\.java$|\.(test|spec)\.[jt]sx?$/;
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const GENERATED_RE = /(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.snap)$/;
 const COMMENT_RE = /^(\/\/|\/\*|\*|<!--|#\s)/;
-const GAP_RE = /(?<![\w$.])(?:\.\.\.|…)(?![\w$.])/;
+const SCRIPTS = dirname(fileURLToPath(import.meta.url));
 
 // The kinds of an open question, as chain.md lists them and as a tip starts
 const OPEN_KINDS = ['Suspected bug', 'Unexplained'];
@@ -47,7 +44,7 @@ const OPEN_ITEM_RE = new RegExp(`^- (${KINDS_RE}):[ \\t]*(\\S.*)$`, 'gm');
 const OPEN_TIP_RE = new RegExp(`^(${KINDS_RE}) \\((Q\\d+(?:,\\s*Q\\d+)*)\\):`);
 // "- `key` (after): text" under "Tips:" of a slide; the key may be wrapped in double backticks
 const TIP_RE = /^- (``?)(.+?)\1 \((before|after|both)\): (.+)$/gm;
-// "- src/head/<path> L12-20, skip L14-16 (context)" under Before:, After: or a step
+// "- src/head/<path> L12-20, skip L14-16 (context)" under Before: or After:
 const REF_RE = /^\s*- (src\/(?:base|head)\/\S+) L(\d+)(?:-(\d+))?((?:, skip L\d+-\d+)*)(.*)$/gm;
 
 const splitlines = (text) => { const a = text.split(/\r?\n/); if (a.length && a.at(-1) === '') a.pop(); return a; };
@@ -62,7 +59,6 @@ const repr = (s) => (s.includes("'") && !s.includes('"') ? `"${s.replace(/\\/g, 
 const indentOf = (l) => l.match(/^\s*/)[0].length;
 const minIndent = (lines) => Math.min(Infinity, ...lines.filter((l) => l.trim()).map(indentOf));
 const stripIndent = (lines, n) => (Number.isFinite(n) ? lines.map((l) => (l.trim() ? l.slice(Math.min(n, indentOf(l))) : '')) : lines);
-const dedent = (lines) => stripIndent(lines, minIndent(lines));
 // Prose for the page: the page escapes HTML, so <kbd>Home</kbd> from the chain becomes Home
 const plain = (s) => s.replace(/<\/?kbd>/g, '');
 
@@ -127,42 +123,6 @@ function annotatedMd(hunks) {
   return out.join('\n');
 }
 
-function checked(line) {
-  const s = line.trim();
-  return /[\w$]{2,}/.test(s) && !COMMENT_RE.test(s) && !/^(import|package)\b/.test(s);
-}
-
-const squash = (s) => s.replace(/\s+/g, '');
-
-// All code lines on one side of every slide.
-function paneLines(slides, side) {
-  const out = [];
-  for (const sl of slides.slides || []) {
-    const v = sl[side];
-    const list = v == null || v === '' ? [] : Array.isArray(v) ? v : [v];
-    for (const c of list) {
-      const code = typeof c === 'string' ? c : c.code || '';
-      out.push(...code.split('\n'));
-    }
-  }
-  return out;
-}
-
-// A diff line is shown when it is in the pane code, ignoring whitespace (so a long line split in two still
-// counts), or when a slide line with '...' gaps matches it.
-function shownIn(line, lines, joined) {
-  const s = squash(line);
-  // Short lines would match inside any longer code, so they must match a whole slide line
-  if (s.length >= 25 ? joined.includes(s) : lines.some((l) => squash(l) === s)) return true;
-  for (const l of lines) {
-    if (GAP_RE.test(l)) {
-      const pieces = l.split(GAP_RE).map((p) => escapeRe(squash(p)));
-      if (pieces.length > 1 && new RegExp('^' + pieces.join('.*?') + '$').test(s)) return true;
-    }
-  }
-  return false;
-}
-
 function cmdSplit(args) {
   const hunks = split(read(args.diff));
   writeFileSync(join(args.out, 'hunks.json'), JSON.stringify(hunks, null, 1));
@@ -170,50 +130,7 @@ function cmdSplit(args) {
   for (const h of hunks) console.log(`${h.id}  ${h.kind.padEnd(10)} +${h.add.length} -${h.del.length}  ${h.path}`);
 }
 
-function cmdSlides(args) {
-  const work = args.work;
-  const hunks = JSON.parse(read(join(work, 'hunks.json')));
-  const slides = JSON.parse(read(join(work, 'slides.json')));
-  const omitted = slides.omitted || {};
-  const sides = {};
-  for (const [side, key] of [['before', 'del'], ['after', 'add']]) {
-    const lines = paneLines(slides, side);
-    // Step code is old code
-    if (side === 'before') for (const sl of slides.slides || []) for (const st of sl.steps || []) lines.push(...(st.code || '').split('\n'));
-    sides[key] = [lines, squash(lines.join(''))];
-  }
-  const failed = [];
-  const partial = [];
-  let total = 0;
-  let shownTotal = 0;
-  for (const h of hunks) {
-    if (h.kind !== 'code') continue;
-    const rows = [];
-    for (const [sign, key] of [['-', 'del'], ['+', 'add']]) for (const l of h[key]) if (checked(l)) rows.push([sign, l]);
-    if (!rows.length) continue;
-    const missing = rows.filter(([sign, l]) => !shownIn(l, ...sides[sign === '-' ? 'del' : 'add']));
-    total += rows.length;
-    shownTotal += rows.length - missing.length;
-    if (h.id in omitted) continue;
-    if (missing.length === rows.length) failed.push([h, missing, rows.length]);
-    else if (missing.length) partial.push([h, missing, rows.length]);
-  }
-  for (const [label, items] of [['NOT SHOWN', failed], ['PARTLY SHOWN', partial]]) {
-    for (const [h, missing, n] of items) {
-      console.log(`${label} ${h.id} ${h.path}  ${n - missing.length}/${n} lines shown`);
-      for (const [sign, l] of missing.slice(0, 8)) console.log(`    ${sign} ${l.trim().slice(0, 110)}`);
-      if (missing.length > 8) console.log(`    ... ${missing.length - 8} more`);
-    }
-  }
-  for (const [hid, why] of Object.entries(omitted)) console.log(`OMITTED ${hid}: ${why}`);
-  const others = hunks.filter((h) => h.kind !== 'code');
-  if (others.length) console.log('Not required: ' + others.map((h) => `${h.id} (${h.kind})`).join(', '));
-  console.log(`${shownTotal}/${total} checked lines of code hunks are on the slides; ${failed.length} hunk(s) not shown, ${partial.length} partly shown`);
-  process.exit(failed.length ? 1 : 0);
-}
-
 const TIP_WORDS = 20;
-const MAX_NEW = 4;
 // Height of one screen in the page's pixels, and the parts of a slide, measured on built decks. The line and
 // text sizes are scaled from those measures to the current fonts: 20px text, 16px code, 14px context code.
 // PANE and CTX_PANE: code panes have no label row
@@ -222,7 +139,6 @@ const HEAD = 88, TEXT_LINE = 29, TEXT_CHARS = 126;
 const LINE = 25, BLANK = 12, PANE = 11, CHUNK = 16;
 const CTX_LINE = 21, CTX_PANE = 11, CTX_CHUNK = 12;
 const FILE = 20, NEW_FILE = 16;
-const STEP_LINE = 25, STEP_TEXT = 30, STEP_PANE = 44, STEP_ARROW = 24;
 const COMMENT_START_RE = /^\s*(\/\/|\/\*|\*|<!--|#\s|})/;
 
 // The lines as the deck shows them: no comment lines, no run of blank lines, no blank line at the ends.
@@ -237,7 +153,7 @@ function shownLines(lines) {
   return out;
 }
 
-// The code references of one block of a slide: {path, file, from, to, lines, shown, ctx, where}.
+// The code references of one block of a slide: {path, file, from, to, lines, shown, ctx}.
 // `lines` is the range with one "..." per skipped range, indented like the first skipped line that is not
 // blank; `shown` is what the deck shows (see shownLines); both are null when the file is missing.
 function planRefs(work, block) {
@@ -248,15 +164,15 @@ function planRefs(work, block) {
     const b = Number(m[3] || a);
     const tail = m[5];
     const ref = {
-      path, file: repoPath(path), from: a, to: b, lines: null, shown: null,
+      path, file: repoPath(path), from: a, to: b, lines: null, shown: null, first: null, skips: [],
       ctx: tail.includes('(context)'),
-      where: ((/\(in:\s*([^)]*)\)/.exec(tail) || [])[1] || '').trim(),
     };
     refs.push(ref);
     const f = join(work, path);
     if (!isFile(f)) continue;
     const src = read(f).split('\n');
     const skips = [...m[4].matchAll(/skip L(\d+)-(\d+)/g)].map((x) => [Number(x[1]), Number(x[2])]);
+    ref.skips = skips;
     const lines = [];
     let n = a;
     while (n <= b) {
@@ -271,9 +187,38 @@ function planRefs(work, block) {
       }
     }
     ref.lines = lines;
+    ref.first = lines[0];
     ref.shown = shownLines(lines);
   }
+  addHeaders(work, refs);
   return refs;
+}
+
+// A range that starts inside a block gets the lines that open the block above it, with "..." for the lines
+// between, unless a range of the same file on this side already shows them: the class line of a nested class,
+// the signature of a method, the selector of a CSS rule, the start tag of an element in a Lit template.
+function addHeaders(work, refs) {
+  const shownBy = (path, l) => refs.some((r) => r.path === path && l >= r.from && l <= r.to && !r.skips.some(([a, b]) => l >= a && l <= b));
+  const added = new Set();
+  for (const ref of refs) {
+    if (!ref.lines) continue;
+    const src = read(join(work, ref.path));
+    const heads = (enclosing(ref.path, src, ref.from) || []).filter((h) => !shownBy(ref.path, h.from) && !added.has(ref.path + h.from));
+    if (!heads.length) continue;
+    const lines = src.split('\n');
+    const prefix = [];
+    heads.forEach((h, i) => {
+      added.add(ref.path + h.from);
+      prefix.push(...lines.slice(h.from - 1, h.to));
+      const next = i + 1 < heads.length ? heads[i + 1].from : ref.from;
+      if (next > h.to + 1) {
+        const first = lines.slice(h.to, next - 1).find((l) => l.trim()) || lines[next - 1] || '';
+        prefix.push(' '.repeat(indentOf(first)) + '...');
+      }
+    });
+    ref.lines = prefix.concat(ref.lines);
+    ref.shown = shownLines(ref.lines);
+  }
 }
 
 const textHeight = (text) => HEAD + TEXT_LINE * Math.max(1, Math.ceil(text.length / TEXT_CHARS));
@@ -308,9 +253,6 @@ const planHead = (text) => text.split(/^(?=## )/m)[0];
 // The value of a "Name: value" line in a block of the plan
 const planLine = (block, name) => (block.match(new RegExp(`^${name}:(.*)$`, 'm')) || ['', ''])[1].trim();
 const slideTitle = (slide) => slide.split('\n')[0].replace(/^## \d+\.\s*/, '').trim();
-// The names under Introduces, without backticks and without "none"
-const introduced = (slide) => [...slide.matchAll(/^Introduces:(.*)$/gm)].flatMap((m) => m[1].split(','))
-  .map((i) => i.trim().replace(/^`+|`+$/g, '')).filter((i) => i && i.toLowerCase() !== 'none');
 // The tips of a slide: {key, side, text}
 const slideTips = (slide) => [...slide.matchAll(TIP_RE)].map((m) => ({ key: m[2].trim(), side: m[3], text: m[4].trim() }));
 
@@ -341,30 +283,6 @@ function slideSides(work, slide) {
     const m = new RegExp(`^${side}:\\n((?:- .*\\n?)*)`, 'm').exec(slide);
     return m ? planRefs(work, m[1]) : [];
   });
-}
-
-// The steps of a step-list slide in plan.md: {text, refs} for each numbered step.
-function slideSteps(work, slide) {
-  const m = /^Steps:\n((?:(?:\d+\. |\s+- ).*\n?)*)/m.exec(slide);
-  if (!m) return [];
-  const steps = [];
-  for (const line of m[1].split(/(?<=\n)/)) {
-    const num = /^\d+\. (.*)$/.exec(line.replace(/\n$/, ''));
-    if (num) steps.push({ text: num[1].trim(), block: '' });
-    else if (steps.length) steps.at(-1).block += line;
-  }
-  return steps.map((st) => ({ text: st.text, refs: planRefs(work, st.block) }));
-}
-
-// Estimated height of a step list: heading and text, then each step with its sentence, code and arrow.
-function stepsHeight(text, steps) {
-  let h = textHeight(text);
-  steps.forEach((st, i) => {
-    const lines = st.refs.flatMap((r) => r.shown || []);
-    h += STEP_TEXT * Math.max(1, Math.ceil(st.text.length / 100)) + STEP_PANE + lines.reduce((s, l) => s + (l.trim() ? STEP_LINE : BLANK), 0);
-    h += i ? STEP_ARROW : 0;
-  });
-  return h;
 }
 
 // The "## Name" sections of chain.md
@@ -412,17 +330,10 @@ function cmdPlan(args) {
   }
   for (const slide of planSlides(text)) {
     const title = slideTitle(slide);
-    const items = introduced(slide);
-    if (items.length > MAX_NEW) {
-      console.log(`TOO MANY NEW THINGS ${items.length}: ${title}`);
-      problems += 1;
-    }
-    // The slide must fit one screen, its line ranges must start at real code, and its names must be in its code
-    let sides = slideSides(work, slide);
-    const steps = slideSteps(work, slide);
+    // The slide must fit one screen, and its line ranges must start at real code
+    const sides = slideSides(work, slide);
     const textLine = planLine(slide, 'Text');
-    const height = steps.length ? stepsHeight(textLine, steps) : slideHeight(textLine, sides);
-    if (steps.length) sides = [steps.flatMap((st) => st.refs), []];
+    const height = slideHeight(textLine, sides);
     if (height > SCREEN) {
       console.log(`TOO HIGH about ${height}px of ${SCREEN}px: ${title} (skip lines, or continue on the next slide)`);
       problems += 1;
@@ -431,18 +342,12 @@ function cmdPlan(args) {
       if (r.lines === null) {
         console.log(`NO FILE ${r.path}: ${title}`);
         problems += 1;
-      } else if (r.lines.length && (!r.lines[0].trim() || COMMENT_START_RE.test(r.lines[0]))) {
-        console.log(`BAD RANGE ${r.path} starts with ${repr(r.lines[0].trim().slice(0, 40))}: ${title} (start at the enclosing line)`);
+      } else if (r.lines.length && (!r.first.trim() || COMMENT_START_RE.test(r.first))) {
+        console.log(`BAD RANGE ${r.path} starts with ${repr(r.first.trim().slice(0, 40))}: ${title} (start at the enclosing line)`);
         problems += 1;
       }
     }
     const code = { before: sides[0].flatMap((r) => r.shown || []).join('\n'), after: sides[1].flatMap((r) => r.shown || []).join('\n') };
-    for (const name of items) {
-      if (!name.startsWith('idea:') && !countWhole(code.before + '\n' + code.after, name)) {
-        console.log(`NOT IN CODE \`${name}\` in Introduces: ${title} (use idea: for a concept)`);
-        problems += 1;
-      }
-    }
     for (const t of slideTips(slide)) {
       const n = words(t.text).length;
       if (n > TIP_WORDS) {
@@ -472,13 +377,13 @@ function cmdPlan(args) {
     }
   }
   console.log(`${problems} problem(s): every code hunk on a slide or omitted with a reason, tips at most ${TIP_WORDS} words ` +
-    `with keys in the code, open-question tips from chain.md, at most ${MAX_NEW} new things per slide, names in Introduces in the code, each slide fits one screen`);
-  process.exit(problems ? 1 : 0);
+    `with keys in the code, open-question tips from chain.md, each slide fits one screen`);
+  if (problems) process.exit(1);
+  writeReader(work);
 }
 
 // Write <WORK>/reader/, one file per slide, and <WORK>/reader.md: the deck as the reader sees it, without the planner's notes.
-function cmdReader(args) {
-  const work = args.work;
+function writeReader(work) {
   const text = read(join(work, 'plan.md'));
   const head = planHead(text);
   const summary = planLine(head, 'Summary');
@@ -496,9 +401,6 @@ function cmdReader(args) {
     const title = slideTitle(slide);
     const out = [`# Slide ${n}: ${title}`, ''];
     out.push(...[...slide.matchAll(/^Text:(.*)$/gm)].map((m) => m[1].trim()), '');
-    slideSteps(work, slide).forEach((st, i) => {
-      out.push(`Step ${i + 1}: ${st.text}`, '```', ...st.refs.flatMap((r) => r.shown || []), '```', '');
-    });
     const sides = slideSides(work, slide);
     for (const [side, refs] of [['Before (old code)', sides[0]], ['After (new code)', sides[1]]]) {
       for (const r of refs) {
@@ -541,31 +443,24 @@ function cmdBuild(args) {
   const chainFile = join(work, 'chain.md');
   const open = isFile(chainFile) ? openQuestions(read(chainFile)) : [];
   const problems = [];
-  const doc = { summary: plain(planLine(head, 'Summary')), omitted: parseOmitted(planLine(head, 'Omitted')),
+  const doc = { summary: plain(planLine(head, 'Summary')),
     open: open.map((o) => ({ ...o, text: plain(o.text) })), slides: [] };
   if (!doc.summary) problems.push("NO SUMMARY: write 'Summary: ...' at the top of plan.md");
   const tipSlide = {};
   planSlides(text).forEach((slide, idx) => {
     const n = idx + 1;
     const title = slideTitle(slide);
-    const out = { title, text: plain(planLine(slide, 'Text')), introduces: introduced(slide) };
-    const steps = slideSteps(work, slide);
+    const out = { title, text: plain(planLine(slide, 'Text')) };
     const sides = slideSides(work, slide);
-    for (const r of [...steps.flatMap((st) => st.refs), ...sides.flat()]) {
+    for (const r of sides.flat()) {
       if (r.shown === null) problems.push(`NO FILE ${r.path}: ${title}`);
       else if (!r.shown.length) problems.push(`NO CODE in ${r.path} L${r.from}-${r.to}: ${title} (only comments or blank lines)`);
     }
-    if (steps.length) {
-      out.steps = steps.map((st) => ({
-        text: plain(st.text), where: st.refs.map((r) => r.where).find(Boolean) || '', code: dedent(st.refs.flatMap((r) => r.shown || [])).join('\n'),
-      }));
-    } else {
-      ['before', 'after'].forEach((side, i) => {
-        const chunks = sideChunks(sides[i]);
-        if (chunks.length) out[side] = chunks;
-      });
-      if (/^off$/i.test(planLine(slide, 'Align'))) out.align = false;
-    }
+    ['before', 'after'].forEach((side, i) => {
+      const chunks = sideChunks(sides[i]);
+      if (chunks.length) out[side] = chunks;
+    });
+    if (/^off$/i.test(planLine(slide, 'Align'))) out.align = false;
     for (const t of slideTips(slide)) {
       const field = t.side === 'both' ? 'tips' : `${t.side}Tips`;
       (out[field] ||= {})[t.key] = plain(t.text);
@@ -587,7 +482,13 @@ function cmdBuild(args) {
   }
   const out = join(work, 'slides.json');
   writeFileSync(out, JSON.stringify(doc, null, 1));
-  console.log(`Wrote ${out}: ${doc.slides.length} slides, ${doc.open.length} open question(s), ${Object.keys(doc.omitted).length} omitted hunk(s)`);
+  console.log(`Wrote ${out}: ${doc.slides.length} slides, ${doc.open.length} open question(s)`);
+  console.log('');
+  const deck = join(work, 'deck.html');
+  const node = (script, ...rest) => spawnSync(process.execPath, [join(SCRIPTS, script), ...rest], { stdio: 'inherit' }).status === 0;
+  if (!node('build.mjs', '--pr', join(work, 'pr.json'), '--slides', out, '--src', join(work, 'src'), '--out', deck)) process.exit(1);
+  console.log('');
+  process.exit(node('check.mjs', deck, join(work, 'shots')) ? 0 : 1);
 }
 
 // What the investigation must keep: every code hunk raises a question, every question has an answer or an
@@ -638,11 +539,11 @@ function cmdChain(args) {
   process.exit(problems ? 1 : 0);
 }
 
-const USAGE = 'usage: hunks.mjs split --diff pr.diff --out <WORK> | hunks.mjs chain|plan|reader|build|slides --work <WORK>';
+const USAGE = 'usage: hunks.mjs split --diff pr.diff --out <WORK> | hunks.mjs chain|plan|build --work <WORK>';
 
 function main() {
   const [cmd, ...rest] = process.argv.slice(2);
-  const cmds = { split: cmdSplit, chain: cmdChain, plan: cmdPlan, reader: cmdReader, build: cmdBuild, slides: cmdSlides };
+  const cmds = { split: cmdSplit, chain: cmdChain, plan: cmdPlan, build: cmdBuild };
   let values;
   try {
     ({ values } = parseArgs({ args: rest, options: { diff: { type: 'string' }, out: { type: 'string' }, work: { type: 'string' } } }));

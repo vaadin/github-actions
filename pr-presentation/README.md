@@ -7,9 +7,9 @@ links the deck from one comment on the PR:
 
 1. **Present** — one Claude Code session runs the
    [pr-presentation skill](plugin/skills/pr-presentation/SKILL.md) with the
-   read-only token: the skill collects the PR into a work folder (metadata,
-   linked issues, the diff, two worktrees at the merge base and the head),
-   investigates the code, plans the slides and builds `deck.html`.
+   read-only token: the skill collects the PR into a work folder with `gh`
+   and `git` (metadata, the diff, two worktrees at the merge base and the
+   head), investigates the code, plans the slides and builds `deck.html`.
 2. **Upload & comment** — the deck is uploaded as a plain HTML artifact
    (`archive: false`, so the artifact URL opens it in the browser), and a
    posting step creates or updates one comment on the PR with the comment
@@ -40,6 +40,7 @@ Deliberately hard-coded, each a one-line edit:
 | Budget cap | `MAX_BUDGET_USD` in [run-presentation.mjs](run-presentation.mjs) | 15 |
 | Session timeout | `SESSION_TIMEOUT_MS` in [run-presentation.mjs](run-presentation.mjs) | 30 min |
 | Claude Code version | Install step in [action.yml](action.yml) | pinned exact |
+| tree-sitter (enclosing lines of a code range) | [scripts/vendor/tree-sitter](plugin/skills/pr-presentation/scripts/vendor/tree-sitter/README.md) | web-tree-sitter 0.25.10, tree-sitter-wasms 0.1.13 |
 
 The reader subagent runs on the `sonnet` alias that the skill asks for, as
 that Claude Code version resolves it. Scripts build the deck from the plan.
