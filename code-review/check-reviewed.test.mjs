@@ -102,3 +102,33 @@ test('skips on every automatic pull request trigger', () => {
     }
   }
 });
+
+// Renders the summary body post-review.mjs would post for the given findings.
+function postedBody(findings) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'post-review-'));
+  const findingsFile = path.join(dir, 'findings.json');
+  fs.writeFileSync(findingsFile, JSON.stringify({ findings }));
+  const result = spawnSync(process.execPath, [path.join(HERE, 'post-review.mjs'), '1'], {
+    env: { ...process.env, DRY_RUN: '1', FINDINGS_FILE: findingsFile, GITHUB_REPOSITORY: 'o/r' },
+    encoding: 'utf8',
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.strictEqual(result.status, 0, result.stderr);
+  return result.stdout.split('--- summary body ---\n')[1];
+}
+
+test('recognizes the reviews post-review.mjs posts', () => {
+  const finding = {
+    file: 'src/a.js',
+    line: 3,
+    summary: 'Off by one',
+    explanation: 'The loop skips the last item.',
+    category: 'correctness',
+    judgement: 'Real bug.',
+    value: 'high',
+  };
+  for (const findings of [[], [finding]]) {
+    const body = postedBody(findings);
+    assert.strictEqual(checkReviewed([review({ body })]).output, 'skip=true\n', `${findings.length} findings`);
+  }
+});
