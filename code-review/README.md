@@ -86,6 +86,15 @@ The job needs `pull-requests: write` (post the review) and `issues: write`
 | `extra-instructions` | no | `''` | Repository-specific review instructions, appended to the system prompt. |
 | `upload-execution-log` | no | `'false'` | Set `'true'` to upload the full execution log as an artifact (world-readable on public repositories). Typically wired to `vars.CLAUDE_DEBUG`. |
 
+## Skipping a reviewed commit
+
+An automatic pull request trigger (`opened`, `reopened`, `ready_for_review`,
+`synchronize`) skips the review when the head commit already has a review
+posted by this action under the `github-token` identity. A draft reviewed on
+request is therefore not reviewed again when it is marked ready. Any other
+trigger, such as a `/code-review` comment or a review request, always
+reviews. Each new commit is reviewed again.
+
 ## Artifacts
 
 - `code-review-findings-pr<N>-…` — the findings summary markdown, uploaded on
