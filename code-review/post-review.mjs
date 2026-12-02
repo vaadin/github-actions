@@ -36,6 +36,7 @@
 
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { REVIEW_MARKER } from './review-marker.mjs';
 
 const MAX_BUFFER = 100 * 1024 * 1024;
 
@@ -187,7 +188,8 @@ function overviewLine(unanchored, inlineCount) {
 // Summary body: overview line, then the table over all findings, then the
 // full prose of the findings whose inline anchoring failed (visible, not
 // collapsed) — commented findings keep their prose in the inline comment.
-// Zero-findings runs still post.
+// Zero-findings runs still post. The hidden marker lets check-reviewed.mjs
+// recognize the review.
 function summaryBody(repo, headSha, findings, unanchored, inlineCount) {
   const parts = [overviewLine(unanchored, inlineCount)];
   if (findings.length) {
@@ -196,6 +198,7 @@ function summaryBody(repo, headSha, findings, unanchored, inlineCount) {
   if (unanchored.length) {
     parts.push(unanchored.map((f) => findingBlock(repo, headSha, f)).join('\n\n'));
   }
+  parts.push(REVIEW_MARKER);
   return parts.join('\n\n');
 }
 

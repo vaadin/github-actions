@@ -51,14 +51,6 @@ inputs:
       prompt.
     required: false
     default: ''
-  skip-if-reviewed:
-    description: >-
-      Set to 'true' to skip the review when the PR head commit already has a
-      submitted review by the github-token identity. Pass 'true' for automatic
-      triggers (e.g. ready_for_review) and 'false' for explicit review
-      requests, so a requested review always runs.
-    required: false
-    default: 'false'
   upload-execution-log:
     description: >-
       Set to 'true' to upload the full stream-json execution log as a workflow
@@ -74,10 +66,11 @@ runs:
   steps:
     - name: Check for a review of the head commit
       id: reviewed
-      if: inputs.skip-if-reviewed == 'true'
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
+        EVENT_NAME: ${{ github.event_name }}
+        EVENT_ACTION: ${{ github.event.action }}
       run: node "$GITHUB_ACTION_PATH/check-reviewed.mjs" "${{ inputs.pr-number }}"
 
     - name: Prepare review scope

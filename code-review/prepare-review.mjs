@@ -208,7 +208,7 @@ function main() {
 
   // The head commit the review covers, resolved before the diff: a push
   // after this point leaves the new commit unreviewed by this run, and the
-  // review is posted on this commit, so a later skip-if-reviewed check
+  // review is posted on this commit, so a later check-reviewed.mjs run
   // reviews the new one.
   const headSha = capture('gh', ['pr', 'view', prNumber, '--json', 'headRefOid', '--jq', '.headRefOid']).trim();
   writeOutput('head-sha', headSha);
