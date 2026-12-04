@@ -37,33 +37,14 @@ unset JAVA_TOOL_OPTIONS || true
 GROUP="${1:?groupId}"; ART="${2:?artifactId}"; OUTDIR="${3:?indexOutDir}"; BASELINE="${4:-0}"
 CACHE="${SINCE_CACHE:-$HOME/.cache/since-tags}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-BASE="https://repo1.maven.org/maven2/$(echo "$GROUP" | tr . /)/$ART"
+BASE="$(echo "$GROUP" | tr . /)/$ART"   # repository path; see fetch.sh for the hosts
 
 ROOT="$CACHE/$GROUP/$ART"
 SRC="$ROOT/src"
-ATTEMPTS="${SINCE_FETCH_ATTEMPTS:-4}"   # tries per download, including the first
-DELAY="${SINCE_FETCH_DELAY:-3}"         # seconds before the first retry, doubled after each
 mkdir -p "$SRC" "$OUTDIR"
 
-# fetch <url> <outFile> [maxSecondsPerAttempt]
-# Retries transient failures (connection errors, timeouts, 429, 5xx) with
-# exponential backoff, logging every attempt so a flaky release is visible in the
-# job log. A 404 is permanent and is not retried. Returns 1 if the file could not
-# be fetched, leaving no output file behind.
-fetch() {
-  local url="$1" out="$2" maxtime="${3:-180}" attempt=1 delay="$DELAY" code
-  while :; do
-    code=$(curl -sS --max-time "$maxtime" -o "$out" -w '%{http_code}' "$url" 2>/dev/null) || code=000
-    if [ "$code" = 200 ]; then return 0; fi
-    rm -f "$out"
-    if [ "$code" = 404 ] || [ "$attempt" -ge "$ATTEMPTS" ]; then
-      echo "[build-index] GET $url -> $code (gave up after $attempt attempt(s))" >&2
-      return 1
-    fi
-    echo "[build-index] GET $url -> $code, retrying in ${delay}s (attempt $attempt/$ATTEMPTS)" >&2
-    sleep "$delay"; delay=$((delay * 2)); attempt=$((attempt + 1))
-  done
-}
+# shellcheck source=reconcile-since-tags/fetch.sh
+. "$HERE/fetch.sh"
 
 # Abort rather than index an incomplete release history -- see the header note.
 die() {
@@ -78,7 +59,7 @@ echo "[build-index] $GROUP:$ART  cache=$ROOT"
 
 # 1. metadata -> the versions to index: every stable patch (baseline-filtered),
 #    plus the latest pre-release of the highest minor if that minor has no GA yet.
-fetch "$BASE/maven-metadata.xml" "$ROOT/maven-metadata.xml" 60 \
+since_fetch "$BASE/maven-metadata.xml" "$ROOT/maven-metadata.xml" 60 \
   || die "could not download maven-metadata.xml"
 allvers=$(grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+[^<]*</version>' "$ROOT/maven-metadata.xml" \
   | sed -E 's/<\/?version>//g' | awk -F. -v b="$BASELINE" '($1+0)>=(b+0)' | sort -V)
@@ -99,7 +80,7 @@ while read -r v; do
   d="$SRC/$v"
   [ -f "$d/.ok" ] && continue
   rm -rf "$d"; mkdir -p "$d"
-  if ! fetch "$BASE/$v/$ART-$v-sources.jar" "$ROOT/s.jar"; then
+  if ! since_fetch "$BASE/$v/$ART-$v-sources.jar" "$ROOT/s.jar"; then
     rm -rf "$d"
     die "no sources jar for $v"
   fi

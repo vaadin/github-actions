@@ -140,13 +140,22 @@ working tree, so one `create-pull-request` picks up all the changes:
   artifact but the release axis is shared, so a hole reads as "this artifact's API
   did not exist yet" and re-dates `@since` for every type in that module to the
   release after the hole. Retries are tunable via the `SINCE_FETCH_ATTEMPTS`
-  (default `4`) and `SINCE_FETCH_DELAY` (default `3` seconds, doubled per attempt)
+  (default `5`) and `SINCE_FETCH_DELAY` (default `5` seconds, doubled per attempt)
   environment variables. An artifact that yields no index entries at all (no usable
   `-sources.jar` in any release) fails the run for the same reason.
+- Central rate-limits by client IP and answers GitHub-hosted runners with `429`,
+  since they share IP ranges with every other project. Release `-sources.jar` files
+  are therefore read from Google's mirror of Maven Central first and from Central
+  only when the mirror lacks a file or fails. `maven-metadata.xml` is read from
+  Central first, because the mirror updates it with a delay, and from the mirror
+  only when Central refuses; in that case a release published shortly before the
+  run can be missed until the mirror catches up. Set `SINCE_REPOSITORIES`
+  (space-separated base URLs, mirror first) to use other repositories.
 
 ## Contents
 
 - `action.yml` — the composite action.
 - `SinceTool.java` — the engine (jbang single-file; JavaParser).
 - `build-index.sh` — downloads + indexes one artifact's release history.
+- `fetch.sh` — the shared download helper (repository order, retries with backoff).
 - `run.sh` — orchestrates index → apply → format-touched-only.
