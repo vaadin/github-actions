@@ -81,12 +81,15 @@ runs:
         # command's status, so a fetch that kept failing for any artifact but the
         # last used to key the cache -- and the index stored under it -- on a
         # partial set, a key that then stops changing when that artifact releases.
+        # Fetched like the release downloads: from a Central mirror first, because
+        # Central itself answers GitHub-hosted runners with 429 (see fetch.sh).
+        . "$GITHUB_ACTION_PATH/fetch.sh"
         meta="$RUNNER_TEMP/since-metadata"
         : > "$meta"
         for a in $arts; do
-          curl -sS --fail --max-time 60 --retry 4 --retry-delay 2 \
-            --retry-all-errors --retry-connrefused \
-            "https://repo1.maven.org/maven2/$g/$a/maven-metadata.xml" >> "$meta"
+          since_fetch "$g/$a/maven-metadata.xml" "$RUNNER_TEMP/since-metadata-one" 60 \
+            || { echo "::error::could not download maven-metadata.xml for $a"; exit 1; }
+          cat "$RUNNER_TEMP/since-metadata-one" >> "$meta"
         done
         META=$(sha256sum "$meta" | cut -c1-16)
         TOOL=$(sha256sum "$GITHUB_ACTION_PATH/SinceTool.java" | cut -c1-16)
