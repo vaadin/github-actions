@@ -76,17 +76,16 @@ runs:
         ARTS=$(echo "$g $arts" | sha256sum | cut -c1-12)
         echo "arts=$ARTS" >> "$GITHUB_OUTPUT"
         # A silently-failed metadata fetch would hash an empty/error body into the
-        # cache key, so retry, and collect the bodies in a file instead of piping
-        # the loop straight into sha256sum: a pipeline reports only its last
-        # command's status, so a fetch that kept failing for any artifact but the
-        # last used to key the cache -- and the index stored under it -- on a
+        # cache key, so retry (fetch.sh), and keep the bodies in files instead of
+        # piping the downloads straight into sha256sum: a pipeline reports only its
+        # last command's status, so a fetch that kept failing for any artifact but
+        # the last used to key the cache -- and the index stored under it -- on a
         # partial set, a key that then stops changing when that artifact releases.
-        # Read through fetch.sh, Central first with the mirror as fallback. Each
-        # artifact's copy is kept for build-index.sh (SINCE_METADATA_DIR) instead of
-        # being downloaded again there: two downloads can come from different
-        # repositories, and an index built from the mirror's older copy would then be
-        # cached under a key computed from Central's newer one, missing the newest
-        # release until the next release changes the key.
+        # build-index.sh reads these files (SINCE_METADATA_DIR) instead of
+        # downloading the metadata again. Two downloads can come from different
+        # repositories. An index built from the mirror's older copy would then be
+        # cached under the key of Central's newer one, and miss the newest release
+        # until the next release changes the key.
         . "$GITHUB_ACTION_PATH/fetch.sh"
         metadir="$RUNNER_TEMP/since-metadata"
         rm -rf "$metadir"; mkdir -p "$metadir"

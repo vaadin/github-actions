@@ -51,3 +51,18 @@ since_fetch() {
     sleep "$delay"; delay=$((delay * 2)); attempt=$((attempt + 1))
   done
 }
+
+# since_fetch_metadata <artifact-path> <outFile>
+# e.g. since_fetch_metadata com/vaadin/flow-server meta.xml
+# Uses $SINCE_METADATA_DIR/<artifactId>.xml when the action already downloaded it
+# for the cache key, so the index is built from the same metadata as its key;
+# downloads it with since_fetch otherwise.
+since_fetch_metadata() {
+  local path="$1" out="$2" copy
+  copy="${SINCE_METADATA_DIR:-}/${path##*/}.xml"
+  if [ -n "${SINCE_METADATA_DIR:-}" ] && [ -s "$copy" ]; then
+    cp "$copy" "$out"
+  else
+    since_fetch "$path/maven-metadata.xml" "$out" 60
+  fi
+}

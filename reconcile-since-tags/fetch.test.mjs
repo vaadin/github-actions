@@ -12,12 +12,13 @@ const FETCH = path.join(HERE, 'fetch.sh');
 const MIRROR = 'http://mirror';
 const CENTRAL = 'http://central';
 
-// Sources fetch.sh and calls since_fetch for the given path against stub `curl`
-// and `sleep` commands. `statuses` maps a repository URL to the HTTP statuses it
-// answers in successive requests (the last one repeats). Returns the exit status,
-// the URLs requested in order, the sleep arguments and whether the output file
-// exists afterwards.
-function sinceFetch(repoPath, statuses, attempts = 3) {
+// Sources fetch.sh and calls `fn` (since_fetch by default) for the given path
+// against stub `curl` and `sleep` commands. `statuses` maps a repository URL to
+// the HTTP statuses it answers in successive requests (the last one repeats).
+// `metadata` (file name -> body) fills SINCE_METADATA_DIR, and the result then
+// also carries the output file's body. Returns the exit status, the URLs
+// requested in order, the sleep arguments and whether the output file exists.
+function sinceFetch(repoPath, statuses, attempts = 3, { fn = 'since_fetch', metadata } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'since-fetch-'));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
@@ -52,9 +53,15 @@ printf '%s' "$code"
     mode: 0o755,
   });
   const out = path.join(dir, 'out');
-  const result = spawnSync('bash', ['-c', `. '${FETCH}'; since_fetch "$1" "$2" 1`, 'x', repoPath, out], {
+  const metadataDir = path.join(dir, 'metadata');
+  fs.mkdirSync(metadataDir);
+  for (const [name, body] of Object.entries(metadata ?? {})) {
+    fs.writeFileSync(path.join(metadataDir, name), body);
+  }
+  const result = spawnSync('bash', ['-c', `. '${FETCH}'; ${fn} "$1" "$2" 1`, 'x', repoPath, out], {
     env: {
       ...process.env,
+      SINCE_METADATA_DIR: metadata ? metadataDir : '',
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       SINCE_REPOSITORIES: `${MIRROR} ${CENTRAL}`,
       SINCE_FETCH_ATTEMPTS: String(attempts),
@@ -64,6 +71,7 @@ printf '%s' "$code"
   });
   const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
   const outcome = { status: result.status, requests: lines(log), sleeps: lines(sleeps), exists: fs.existsSync(out) };
+  if (metadata) outcome.body = outcome.exists ? fs.readFileSync(out, 'utf8') : null;
   fs.rmSync(dir, { recursive: true, force: true });
   return outcome;
 }
@@ -128,4 +136,23 @@ test('succeeds once a retried repository recovers', () => {
     sleeps: ['2'],
     exists: true,
   });
+});
+
+test('reuses the metadata the cache key was computed from instead of downloading it', () => {
+  const r = sinceFetch('g/a', { [MIRROR]: [200], [CENTRAL]: [200] }, 3, {
+    fn: 'since_fetch_metadata',
+    metadata: { 'a.xml': 'key copy' },
+  });
+  assert.deepStrictEqual(r, { status: 0, requests: [], sleeps: [], exists: true, body: 'key copy' });
+});
+
+test('downloads the metadata from Central when no copy was passed', () => {
+  for (const metadata of [{}, { 'a.xml': '' }, { 'other.xml': 'key copy' }]) {
+    const r = sinceFetch('g/a', { [MIRROR]: [200], [CENTRAL]: [200] }, 3, { fn: 'since_fetch_metadata', metadata });
+    assert.deepStrictEqual(
+      r,
+      { status: 0, requests: [`${CENTRAL}/g/a/maven-metadata.xml`], sleeps: [], exists: true, body: 'body\n' },
+      JSON.stringify(metadata)
+    );
+  }
 });
