@@ -63,7 +63,9 @@ printf '%s' "$code"
     encoding: 'utf8',
   });
   const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
-  return { status: result.status, requests: lines(log), sleeps: lines(sleeps), exists: fs.existsSync(out) };
+  const outcome = { status: result.status, requests: lines(log), sleeps: lines(sleeps), exists: fs.existsSync(out) };
+  fs.rmSync(dir, { recursive: true, force: true });
+  return outcome;
 }
 
 const JAR = 'g/a/1.0/a-1.0-sources.jar';

@@ -81,17 +81,20 @@ runs:
         # command's status, so a fetch that kept failing for any artifact but the
         # last used to key the cache -- and the index stored under it -- on a
         # partial set, a key that then stops changing when that artifact releases.
-        # Fetched like the release downloads: from a Central mirror first, because
-        # Central itself answers GitHub-hosted runners with 429 (see fetch.sh).
+        # Read through fetch.sh, Central first with the mirror as fallback. Each
+        # artifact's copy is kept for build-index.sh (SINCE_METADATA_DIR) instead of
+        # being downloaded again there: two downloads can come from different
+        # repositories, and an index built from the mirror's older copy would then be
+        # cached under a key computed from Central's newer one, missing the newest
+        # release until the next release changes the key.
         . "$GITHUB_ACTION_PATH/fetch.sh"
-        meta="$RUNNER_TEMP/since-metadata"
-        : > "$meta"
+        metadir="$RUNNER_TEMP/since-metadata"
+        rm -rf "$metadir"; mkdir -p "$metadir"
         for a in $arts; do
-          since_fetch "$g/$a/maven-metadata.xml" "$RUNNER_TEMP/since-metadata-one" 60 \
+          since_fetch "$g/$a/maven-metadata.xml" "$metadir/$a.xml" 60 \
             || { echo "::error::could not download maven-metadata.xml for $a"; exit 1; }
-          cat "$RUNNER_TEMP/since-metadata-one" >> "$meta"
         done
-        META=$(sha256sum "$meta" | cut -c1-16)
+        META=$(for a in $arts; do cat "$metadir/$a.xml"; done | sha256sum | cut -c1-16)
         TOOL=$(sha256sum "$GITHUB_ACTION_PATH/SinceTool.java" | cut -c1-16)
         echo "meta=$META" >> "$GITHUB_OUTPUT"
         echo "tool=$TOOL" >> "$GITHUB_OUTPUT"
@@ -135,6 +138,7 @@ runs:
         FILTER: ${{ inputs.filter }}
         WRITE: ${{ inputs.write }}
         INDEX_DIR: ${{ inputs.index-dir }}
+        SINCE_METADATA_DIR: ${{ runner.temp }}/since-metadata
         SKIP_INDEX: ${{ steps.idxcache.outputs.cache-hit == 'true' && '1' || '0' }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
 

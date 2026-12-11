@@ -59,8 +59,14 @@ echo "[build-index] $GROUP:$ART  cache=$ROOT"
 
 # 1. metadata -> the versions to index: every stable patch (baseline-filtered),
 #    plus the latest pre-release of the highest minor if that minor has no GA yet.
-since_fetch "$BASE/maven-metadata.xml" "$ROOT/maven-metadata.xml" 60 \
-  || die "could not download maven-metadata.xml"
+#    The action passes the copy its cache key was computed from in
+#    $SINCE_METADATA_DIR/<artifactId>.xml, so the index always matches its key.
+if [ -n "${SINCE_METADATA_DIR:-}" ] && [ -s "$SINCE_METADATA_DIR/$ART.xml" ]; then
+  cp "$SINCE_METADATA_DIR/$ART.xml" "$ROOT/maven-metadata.xml"
+else
+  since_fetch "$BASE/maven-metadata.xml" "$ROOT/maven-metadata.xml" 60 \
+    || die "could not download maven-metadata.xml"
+fi
 allvers=$(grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+[^<]*</version>' "$ROOT/maven-metadata.xml" \
   | sed -E 's/<\/?version>//g' | awk -F. -v b="$BASELINE" '($1+0)>=(b+0)' | sort -V)
 stable=$(echo "$allvers" | grep -vE '\-|\.(alpha|beta|rc)' || true)   # exclude pre-releases (both 25.2.0-rc2 and ancient 2.2.0.alpha11 styles)

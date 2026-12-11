@@ -31,8 +31,8 @@ since_fetch() {
   local path="$1" out="$2" maxtime="${3:-180}" attempt=1 delay="$SINCE_FETCH_DELAY"
   local repo code codes permanent repos="$SINCE_REPOSITORIES"
   if [[ "$path" == */maven-metadata.xml ]]; then
-    # shellcheck disable=SC2086 # split the list into one URL per line
-    repos=$(printf '%s\n' $repos | tac | tr '\n' ' ')
+    repos=""
+    for repo in $SINCE_REPOSITORIES; do repos="$repo $repos"; done
   fi
   while :; do
     codes=""; permanent=1
