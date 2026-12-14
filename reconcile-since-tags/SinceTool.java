@@ -98,16 +98,20 @@ public class SinceTool {
 
     // ---------- visibility ----------
 
+    /** Whether members declared in the node are implicitly public, as in an
+     * interface or annotation. */
+    static boolean interfaceLike(Node n) {
+        return (n instanceof ClassOrInterfaceDeclaration c && c.isInterface())
+                || n instanceof AnnotationDeclaration;
+    }
+
     static boolean typeIsApi(TypeDeclaration<?> t) {
         TypeDeclaration<?> cur = t;
         while (cur != null) {
             Node parent = cur.getParentNode().orElse(null);
             boolean topLevel = !(parent instanceof TypeDeclaration);
-            // A type nested in an interface or annotation is implicitly public.
-            boolean inInterface = (parent instanceof ClassOrInterfaceDeclaration c && c.isInterface())
-                    || parent instanceof AnnotationDeclaration;
             boolean ok = topLevel ? cur.isPublic()
-                    : inInterface ? !cur.isPrivate() : (cur.isPublic() || cur.isProtected());
+                    : interfaceLike(parent) ? !cur.isPrivate() : (cur.isPublic() || cur.isProtected());
             if (!ok) return false;
             cur = cur.findAncestor(TypeDeclaration.class).orElse(null);
         }
@@ -115,8 +119,7 @@ public class SinceTool {
     }
 
     static boolean memberIsApi(BodyDeclaration<?> m, TypeDeclaration<?> owner) {
-        boolean interfaceLike = (owner instanceof ClassOrInterfaceDeclaration c && c.isInterface())
-                || owner instanceof AnnotationDeclaration;
+        boolean interfaceLike = interfaceLike(owner);
         if (m instanceof MethodDeclaration md)
             return interfaceLike ? !md.isPrivate() : (md.isPublic() || md.isProtected());
         if (m instanceof ConstructorDeclaration cd)

@@ -196,4 +196,54 @@ public interface F {
   );
   assert.ok(out.includes('         * Source.\n         * @since 1.2\n         */'), out);
   assert.ok(out.includes('         * On.\n         * @since 1.2\n         */'), out);
+
+  const annotation = apply(
+    'G',
+    `package p;
+
+/**
+ * G.
+ */
+public @interface G {
+    /**
+     * Kind.
+     */
+    enum Kind {
+        /**
+         * X.
+         */
+        X
+    }
+}
+`,
+    ['T:p.G', 'T:p.G.Kind'],
+  );
+  assert.ok(annotation.out.includes('         * X.\n         * @since 1.2\n         */'), annotation.out);
+});
+
+test('leaves types nested in a class without a public or protected modifier alone', () => {
+  const { out, report } = apply(
+    'H',
+    `package p;
+
+/**
+ * H.
+ */
+public class H {
+    /**
+     * Hidden.
+     */
+    static class Hidden {
+        /**
+         * Run.
+         */
+        public void run() {
+        }
+    }
+}
+`,
+    ['T:p.H'],
+  );
+  assert.ok(!out.includes('@since 1.2'), out);
+  assert.ok(!report.includes('Hidden'), report);
 });
