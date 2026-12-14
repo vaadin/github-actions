@@ -292,9 +292,9 @@ public class SinceTool {
 
     /** The Javadoc of a declaration, as javac and the javadoc tool see it: the
      * nearest doc comment above the declaration, with only blank lines and other
-     * comments in between. JavaParser attributes just the closest comment to a node
-     * and none across a blank line, so a line or block comment or a blank line
-     * between the Javadoc and the declaration hides the Javadoc from getComment(). */
+     * comments in between. JavaParser attaches only the closest comment to a node,
+     * and none across a blank line. So a comment or blank line between the Javadoc
+     * and the declaration hides the Javadoc from getComment(). */
     static Optional<Comment> javadocOf(BodyDeclaration<?> node, List<Comment> comments, List<String> raw) {
         Optional<Comment> attached = node.getComment();
         if (attached.filter(Comment::isJavadocComment).isPresent()) return attached;
@@ -309,11 +309,9 @@ public class SinceTool {
             Optional<Comment> above = comments.stream()
                     .filter(c -> c.getEnd().get().line == line)
                     .findFirst();
-            // A comment sharing a line with code, or attributed to another
-            // declaration, is not above this one: javac sees tokens in between.
-            if (above.isPresent() && (!onOwnLines(above.get(), raw)
-                    || above.get().getCommentedNode().filter(n -> n != node).isPresent()))
-                return Optional.empty();
+            // A comment sharing a line with code is not above this declaration:
+            // javac sees tokens in between.
+            if (above.isPresent() && !onOwnLines(above.get(), raw)) return Optional.empty();
             if (above.isEmpty()) return Optional.empty();
             if (above.get().isJavadocComment()) return above;
             ln = above.get().getBegin().get().line - 1;
