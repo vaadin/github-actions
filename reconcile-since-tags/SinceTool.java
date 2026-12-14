@@ -285,6 +285,45 @@ public class SinceTool {
         return fmt(axis.get(i + 1));
     }
 
+    /** The Javadoc of a declaration, as javac and the javadoc tool see it: the
+     * nearest doc comment above the declaration, with only blank lines and other
+     * comments in between. JavaParser attaches only the closest comment to a node,
+     * and none across a blank line. So a comment or blank line between the Javadoc
+     * and the declaration hides the Javadoc from getComment(). */
+    static Optional<Comment> javadocOf(BodyDeclaration<?> node, List<Comment> comments, List<String> raw) {
+        Optional<Comment> attached = node.getComment();
+        if (attached.filter(Comment::isJavadocComment).isPresent()) return attached;
+        int top = node.getBegin().get().line; // declaration (or its first annotation)
+        for (var ann : node.getAnnotations())
+            top = Math.min(top, ann.getBegin().get().line);
+        if (attached.isPresent()) top = Math.min(top, attached.get().getBegin().get().line);
+        int ln = top - 1;
+        while (ln >= 1) {
+            if (raw.get(ln - 1).isBlank()) { ln--; continue; }
+            final int line = ln;
+            Optional<Comment> above = comments.stream()
+                    .filter(c -> c.getEnd().get().line == line)
+                    .findFirst();
+            // A comment sharing a line with code is not above this declaration:
+            // javac sees tokens in between.
+            if (above.isPresent() && !onOwnLines(above.get(), raw)) return Optional.empty();
+            if (above.isEmpty()) return Optional.empty();
+            if (above.get().isJavadocComment()) return above;
+            ln = above.get().getBegin().get().line - 1;
+        }
+        return Optional.empty();
+    }
+
+    /** Whether only whitespace precedes the comment on its first line and follows
+     * it on its last line, i.e. it shares no line with code. */
+    static boolean onOwnLines(Comment c, List<String> raw) {
+        var b = c.getBegin().get();
+        var e = c.getEnd().get();
+        String last = raw.get(e.line - 1);
+        return raw.get(b.line - 1).substring(0, b.column - 1).isBlank()
+                && (e.column >= last.length() || last.substring(e.column).isBlank());
+    }
+
     // kind: 0=replace line, 1=insert before line, 2=delete lines [line0..delTo]
     record Op(int line0, int kind, String text, int delTo) {}
 
@@ -316,6 +355,7 @@ public class SinceTool {
             if (r.getResult().isEmpty()) { System.err.println("parse fail " + f); continue; }
             CompilationUnit cu = r.getResult().get();
 
+            List<Comment> comments = cu.getAllComments();
             List<Op> ops = new ArrayList<>();
 
             for (NodeKey nk : elements(cu, false)) {
@@ -326,7 +366,7 @@ public class SinceTool {
                 boolean redundant = enclVer != null && desired.equals(enclVer);
                 String loc = rel(currentSrcRoot, f) + "  " + nk.key() + " -> " + desired;
 
-                Optional<Comment> oc = nk.node().getComment().filter(Comment::isJavadocComment);
+                Optional<Comment> oc = javadocOf(nk.node(), comments, raw);
 
                 // locate an existing @since line within the comment, if any
                 int begin = -1, end = -1, sinceLine = -1;
@@ -359,21 +399,6 @@ public class SinceTool {
                         int declLine = td.getBegin().get().line; // declaration (or its first annotation)
                         for (var ann : td.getAnnotations())
                             declLine = Math.min(declLine, ann.getBegin().get().line);
-                        // Don't create if a javadoc already sits just above, detached from
-                        // the declaration only by annotations / line comments / blanks --
-                        // JavaParser won't attach it, but it IS the type's doc, so a second
-                        // block would double it.
-                        boolean detachedDoc = false;
-                        for (int ln = declLine - 1; ln >= 1; ln--) {
-                            String s = raw.get(ln - 1).trim();
-                            if (s.isEmpty() || s.startsWith("@") || s.startsWith("//")) continue;
-                            detachedDoc = s.endsWith("*/");
-                            break;
-                        }
-                        if (detachedDoc) {
-                            noJavadoc++; noDocL.add(loc + "  [type doc detached by comments; not created]");
-                            continue;
-                        }
                         String indent = raw.get(declLine - 1).replaceAll("\\S.*$", "");
                         ops.add(new Op(declLine - 1, 1,
                                 indent + "/**\n" + indent + " * @since " + desired + "\n" + indent + " */", -1));
