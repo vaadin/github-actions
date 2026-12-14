@@ -160,3 +160,40 @@ public interface D {
     assert.ok(report.includes(`p/D.java  ${key} -> 1.2  [new]\n`), `${key}\n${report}`);
   }
 });
+
+test('tags types nested in an interface, which are implicitly public', () => {
+  const { out } = apply(
+    'F',
+    `package p;
+
+/**
+ * F.
+ */
+public interface F {
+    /**
+     * Event.
+     */
+    class Event {
+        /**
+         * Source.
+         */
+        public void source() {
+        }
+    }
+
+    /**
+     * Mode.
+     */
+    enum Mode {
+        /**
+         * On.
+         */
+        ON
+    }
+}
+`,
+    ['T:p.F', 'T:p.F.Event', 'T:p.F.Mode'],
+  );
+  assert.ok(out.includes('         * Source.\n         * @since 1.2\n         */'), out);
+  assert.ok(out.includes('         * On.\n         * @since 1.2\n         */'), out);
+});

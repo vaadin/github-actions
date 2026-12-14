@@ -6,6 +6,7 @@ import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.ast.type.Type;
@@ -100,9 +101,13 @@ public class SinceTool {
     static boolean typeIsApi(TypeDeclaration<?> t) {
         TypeDeclaration<?> cur = t;
         while (cur != null) {
-            boolean topLevel = cur.getParentNode()
-                    .map(p -> !(p instanceof TypeDeclaration)).orElse(true);
-            boolean ok = topLevel ? cur.isPublic() : (cur.isPublic() || cur.isProtected());
+            Node parent = cur.getParentNode().orElse(null);
+            boolean topLevel = !(parent instanceof TypeDeclaration);
+            // A type nested in an interface or annotation is implicitly public.
+            boolean inInterface = (parent instanceof ClassOrInterfaceDeclaration c && c.isInterface())
+                    || parent instanceof AnnotationDeclaration;
+            boolean ok = topLevel ? cur.isPublic()
+                    : inInterface ? !cur.isPrivate() : (cur.isPublic() || cur.isProtected());
             if (!ok) return false;
             cur = cur.findAncestor(TypeDeclaration.class).orElse(null);
         }
