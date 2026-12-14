@@ -6,6 +6,7 @@ import com.github.javaparser.JavaParser;
 import com.github.javaparser.ParseResult;
 import com.github.javaparser.ParserConfiguration;
 import com.github.javaparser.ast.CompilationUnit;
+import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.body.*;
 import com.github.javaparser.ast.comments.Comment;
 import com.github.javaparser.ast.type.Type;
@@ -97,12 +98,20 @@ public class SinceTool {
 
     // ---------- visibility ----------
 
+    /** Whether members declared in the node are implicitly public, as in an
+     * interface or annotation. */
+    static boolean interfaceLike(Node n) {
+        return (n instanceof ClassOrInterfaceDeclaration c && c.isInterface())
+                || n instanceof AnnotationDeclaration;
+    }
+
     static boolean typeIsApi(TypeDeclaration<?> t) {
         TypeDeclaration<?> cur = t;
         while (cur != null) {
-            boolean topLevel = cur.getParentNode()
-                    .map(p -> !(p instanceof TypeDeclaration)).orElse(true);
-            boolean ok = topLevel ? cur.isPublic() : (cur.isPublic() || cur.isProtected());
+            Node parent = cur.getParentNode().orElse(null);
+            boolean topLevel = !(parent instanceof TypeDeclaration);
+            boolean ok = topLevel ? cur.isPublic()
+                    : interfaceLike(parent) ? !cur.isPrivate() : (cur.isPublic() || cur.isProtected());
             if (!ok) return false;
             cur = cur.findAncestor(TypeDeclaration.class).orElse(null);
         }
@@ -110,8 +119,7 @@ public class SinceTool {
     }
 
     static boolean memberIsApi(BodyDeclaration<?> m, TypeDeclaration<?> owner) {
-        boolean interfaceLike = (owner instanceof ClassOrInterfaceDeclaration c && c.isInterface())
-                || owner instanceof AnnotationDeclaration;
+        boolean interfaceLike = interfaceLike(owner);
         if (m instanceof MethodDeclaration md)
             return interfaceLike ? !md.isPrivate() : (md.isPublic() || md.isProtected());
         if (m instanceof ConstructorDeclaration cd)
