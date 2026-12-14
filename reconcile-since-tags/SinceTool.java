@@ -302,8 +302,13 @@ public class SinceTool {
             if (raw.get(ln - 1).isBlank()) { ln--; continue; }
             final int line = ln;
             Optional<Comment> above = comments.stream()
-                    .filter(c -> c.getEnd().get().line == line && startsLine(c, raw))
+                    .filter(c -> c.getEnd().get().line == line)
                     .findFirst();
+            // A comment sharing a line with code, or attributed to another
+            // declaration, is not above this one: javac sees tokens in between.
+            if (above.isPresent() && (!onOwnLines(above.get(), raw)
+                    || above.get().getCommentedNode().filter(n -> n != node).isPresent()))
+                return Optional.empty();
             if (above.isEmpty()) return Optional.empty();
             if (above.get().isJavadocComment()) return above;
             ln = above.get().getBegin().get().line - 1;
@@ -311,11 +316,14 @@ public class SinceTool {
         return Optional.empty();
     }
 
-    /** Whether only whitespace precedes the comment on its first line, i.e. it is
-     * not a trailing comment after code. */
-    static boolean startsLine(Comment c, List<String> raw) {
+    /** Whether only whitespace precedes the comment on its first line and follows
+     * it on its last line, i.e. it shares no line with code. */
+    static boolean onOwnLines(Comment c, List<String> raw) {
         var b = c.getBegin().get();
-        return raw.get(b.line - 1).substring(0, b.column - 1).isBlank();
+        var e = c.getEnd().get();
+        String last = raw.get(e.line - 1);
+        return raw.get(b.line - 1).substring(0, b.column - 1).isBlank()
+                && (e.column >= last.length() || last.substring(e.column).isBlank());
     }
 
     // kind: 0=replace line, 1=insert before line, 2=delete lines [line0..delTo]
