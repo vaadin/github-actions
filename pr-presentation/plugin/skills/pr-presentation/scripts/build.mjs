@@ -2,14 +2,16 @@
 // Build the PR presentation from PR metadata and the slides file.
 //
 // Usage:
-//   build.mjs --pr pr.json --slides slides.json [--src src] --out page.html
+//   build.mjs --pr pr.json --slides slides.json --src src --out page.html
 //
-// pr.json:     written by the skill when it collects the PR: number, title, url, mergeBaseOid
+// pr.json:     written by the skill when it collects the PR: number, title, url
 // slides.json: written by hunks.mjs build from plan.md and chain.md
-// src:         the worktrees the skill collects (src/base, src/head); member lines then link to their line on GitHub
+// src:         the worktrees the skill collects (src/base, src/head); member lines link to their line on
+//              GitHub at the commits checked out there, and the title slide names the head commit
 //
 // The build only checks that the data is well-formed and that every tip key exists in the slide's
 // code. The quality rules live in SKILL.md.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -162,10 +164,17 @@ function findInSources(line, root, paths) {
   return null;
 }
 
+// The commit checked out in a worktree. git also answers for a plain folder inside another checkout, with the
+// commit of that checkout, so the folder must be the top of its own worktree (an empty prefix).
+function worktreeCommit(dir) {
+  const [prefix, sha] = execFileSync('git', ['-C', dir, 'rev-parse', '--show-prefix', 'HEAD'], { encoding: 'utf8' }).split('\n');
+  if (prefix || !/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`${dir} is not a git worktree`);
+  return sha;
+}
+
 // GitHub links on member lines: the PR head for the after side and context, the merge base for the before side.
-function addLinks(doc, src, pr, paths) {
+function addLinks(doc, src, pr, commits, paths) {
   const repo = pr.url.split('/').slice(3, 5).join('/');
-  const baseSha = pr.mergeBaseOid || pr.baseRefOid;
   for (const sl of doc.slides) {
     for (const side of ['before', 'after']) {
       const cs = chunks(sl[side]);
@@ -180,7 +189,7 @@ function addLinks(doc, src, pr, paths) {
           let url = null;
           if (startsMember(line)) {
             const hit = findInSources(line, root, where);
-            if (hit) url = `https://github.com/${repo}/blob/${useBase ? baseSha : pr.headRefOid}/${hit[0]}#L${hit[1]}`;
+            if (hit) url = `https://github.com/${repo}/blob/${useBase ? commits.base : commits.head}/${hit[0]}#L${hit[1]}`;
           }
           links.push(url);
         }
@@ -202,7 +211,7 @@ function addLinks(doc, src, pr, paths) {
   }
 }
 
-const USAGE = 'usage: build.mjs --pr pr.json --slides slides.json [--src src] --out page.html';
+const USAGE = 'usage: build.mjs --pr pr.json --slides slides.json --src src --out page.html';
 
 function main() {
   let a;
@@ -212,7 +221,7 @@ function main() {
     console.error(`${e.message}\n${USAGE}`);
     process.exit(2);
   }
-  if (!a.pr || !a.slides || !a.out) {
+  if (!a.pr || !a.slides || !a.src || !a.out) {
     console.error(USAGE);
     process.exit(2);
   }
@@ -223,11 +232,17 @@ function main() {
     console.error('slides.json is invalid:\n  ' + errors.join('\n  '));
     process.exit(1);
   }
-  const paths = deckPaths(doc);
-  if (a.src) addLinks(doc, a.src, pr, paths);
+  let commits;
+  try {
+    commits = { base: worktreeCommit(join(a.src, 'base')), head: worktreeCommit(join(a.src, 'head')) };
+  } catch (e) {
+    console.error(`Cannot read the commits of the worktrees: ${e.message}`);
+    process.exit(1);
+  }
+  addLinks(doc, a.src, pr, commits, deckPaths(doc));
 
   const data = {
-    pr: { number: pr.number, title: pr.title, url: pr.url, repo: pr.url.split('/').slice(3, 5).join('/') },
+    pr: { number: pr.number, title: pr.title, url: pr.url, repo: pr.url.split('/').slice(3, 5).join('/'), commit: commits.head },
     summary: doc.summary,
     open: doc.open || [],
     slides: doc.slides,

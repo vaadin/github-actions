@@ -21,7 +21,7 @@ Fetch the base branch and the PR head, find the merge base, and make `<WORK>`:
 
 - `src/base/`, `src/head/`: worktrees at the merge base and at the PR head. Do not change them.
 - `pr.diff`: the diff from the merge base to the head.
-- `pr.json`: `number`, `title`, `url` and `mergeBaseOid`.
+- `pr.json`: `number`, `title` and `url`.
 
 With `gh pr view --jq`, extract only the numbers of the issues that the PR links or that its description refers to.
 

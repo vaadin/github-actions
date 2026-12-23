@@ -5,8 +5,9 @@
  * body finds the comment of an earlier run, which is then updated in place.
  *
  * Environment: PR_NUMBER (or argv[2]), GITHUB_REPOSITORY, GH_TOKEN (the
- * comment token), ARTIFACT_URL, GITHUB_SERVER_URL, GITHUB_RUN_ID. With
- * DRY_RUN set, prints the body instead of posting it.
+ * comment token), ARTIFACT_URL, HEAD_SHA (the commit the deck explains),
+ * GITHUB_SERVER_URL, GITHUB_RUN_ID. With DRY_RUN set, prints the body instead
+ * of posting it.
  *
  * Usage: node pr-presentation/post-comment.mjs <pr-number>
  */
@@ -36,11 +37,11 @@ function timestamp(date) {
   return date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
-function commentBody({ artifactUrl, runUrl, generatedAt }) {
+function commentBody({ artifactUrl, runUrl, headSha, generatedAt }) {
   return [
     `[Slide deck](${artifactUrl}) that explains this pull request from its code.`,
     '',
-    `<sub>Generated [${timestamp(generatedAt)}](${runUrl})</sub>`,
+    `<sub>Generated [${timestamp(generatedAt)}](${runUrl}) for commit ${headSha}</sub>`,
     '',
     MARKER,
   ].join('\n');
@@ -63,9 +64,10 @@ function main() {
   }
   const repo = requireEnv('GITHUB_REPOSITORY');
   const artifactUrl = requireEnv('ARTIFACT_URL');
+  const headSha = requireEnv('HEAD_SHA');
   const runUrl = `${process.env.GITHUB_SERVER_URL || 'https://github.com'}/${repo}/actions/runs/${requireEnv('GITHUB_RUN_ID')}`;
 
-  const body = commentBody({ artifactUrl, runUrl, generatedAt: new Date() });
+  const body = commentBody({ artifactUrl, runUrl, headSha, generatedAt: new Date() });
 
   if (process.env.DRY_RUN) {
     console.log('--- comment body ---\n');

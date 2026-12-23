@@ -20,12 +20,12 @@
  * Environment: PR_NUMBER (or argv[2]), GITHUB_REPOSITORY, GITHUB_SERVER_URL,
  * RUNNER_TEMP, GITHUB_WORKSPACE, GH_TOKEN, ANTHROPIC_API_KEY.
  * Step outputs: execution-file (the stream-json transcript, written before
- * any failure check), deck-file.
+ * any failure check), deck-file, head-sha (the PR commit the deck explains).
  *
  * Usage: node pr-presentation/run-presentation.mjs <pr-number>
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -181,6 +181,9 @@ async function main() {
   }
   fs.copyFileSync(deckSource, deckPath);
   writeOutput('deck-file', deckPath);
+  // The skill's worktree of the PR head: the PR can have newer commits by now.
+  const headDir = path.join(workDir, 'src', 'head');
+  writeOutput('head-sha', execFileSync('git', ['-C', headDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim());
 
   const cost =
     typeof result.total_cost_usd === 'number'

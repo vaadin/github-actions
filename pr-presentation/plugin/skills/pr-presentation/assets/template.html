@@ -563,7 +563,8 @@ html, body { background: var(--bg); color: var(--fg); height: 100%; margin: 0; }
   // Slides: a title slide from the PR, then one slide per concept.
   var deck = document.getElementById('slides');
   var titleSec = el('section', 'slide'), title = el('div', 'title-slide'), meta = el('div', 'meta');
-  meta.innerHTML = esc(pr.repo) + ' <a href="' + esc(pr.url) + '" target="_blank" rel="noopener">#' + pr.number + '</a>';
+  meta.innerHTML = esc(pr.repo) + ' <a href="' + esc(pr.url) + '" target="_blank" rel="noopener">#' + pr.number + '</a>' +
+    ', explains commit <a href="https://github.com/' + esc(pr.repo) + '/commit/' + pr.commit + '" target="_blank" rel="noopener">' + pr.commit.slice(0, 7) + '</a>';
   title.appendChild(meta);
   var h1 = el('h1'); h1.innerHTML = prose(pr.title); title.appendChild(h1);
   if (data.summary) { var sum = el('p', 'lead'); sum.innerHTML = prose(data.summary); title.appendChild(sum); }
