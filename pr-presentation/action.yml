@@ -69,6 +69,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.comment-token }}
         ARTIFACT_URL: ${{ steps.deck.outputs.artifact-url }}
+        HEAD_SHA: ${{ steps.run.outputs.head-sha }}
       run: node "$GITHUB_ACTION_PATH/post-comment.mjs" "${{ inputs.pr-number }}"
 
     - name: Summarize Claude session

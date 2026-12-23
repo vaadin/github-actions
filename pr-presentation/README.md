@@ -13,8 +13,8 @@ links the deck from one comment on the PR:
 2. **Upload & comment** — the deck is uploaded as a plain HTML artifact
    (`archive: false`, so the artifact URL opens it in the browser), and a
    posting step creates or updates one comment on the PR with the comment
-   token: a line with the link, and a `<sub>` line with the generation time
-   that links to the workflow run.
+   token: a line with the link, and a `<sub>` line with the generation time,
+   which links to the workflow run, and the commit that the deck explains.
 
 The session job summary shows the outcome, duration, cost and token usage
 of the session (subagents included), and any tool calls that were denied.
