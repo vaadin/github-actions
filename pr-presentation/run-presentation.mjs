@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 
 // Tuning: deliberately hard-coded, each a one-line edit. The skill picks the
 // models of its subagents.
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'claude-opus-5-6';
 const EFFORT = 'high';
 const MAX_BUDGET_USD = 15;
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
