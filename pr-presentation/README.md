@@ -35,7 +35,7 @@ Deliberately hard-coded, each a one-line edit:
 
 | Constant | Where | Value |
 |---|---|---|
-| Model | `MODEL` in [run-presentation.mjs](run-presentation.mjs) | `claude-opus-5-5` |
+| Model | `MODEL` in [run-presentation.mjs](run-presentation.mjs) | `claude-opus-5-6` |
 | Effort | `EFFORT` in [run-presentation.mjs](run-presentation.mjs) | `high` |
 | Budget cap | `MAX_BUDGET_USD` in [run-presentation.mjs](run-presentation.mjs) | 15 |
 | Session timeout | `SESSION_TIMEOUT_MS` in [run-presentation.mjs](run-presentation.mjs) | 30 min |
